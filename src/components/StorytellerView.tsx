@@ -489,37 +489,6 @@ export const StorytellerView: React.FC = () => {
           <div className="inline-flex items-center rounded-lg border overflow-hidden border-[#3d262b] bg-[#1e1215]">
             <button
               type="button"
-              onClick={() => handleStepDay(-1)}
-              className="px-2 py-1.5 text-[#a89885] hover:text-white hover:bg-[#2a181c]"
-              aria-label="일차 감소"
-            >
-              <Minus className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDisplayMode('day')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                state.displayMode === 'day'
-                  ? 'bg-[#b45309] text-white'
-                  : 'text-[#f3ece0] hover:bg-[#2a181c]'
-              }`}
-            >
-              <Sun className="w-3.5 h-3.5" />
-              낮 (Day {state.dayNumber})
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStepDay(1)}
-              className="px-2 py-1.5 text-[#a89885] hover:text-white hover:bg-[#2a181c]"
-              aria-label="일차 증가"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="inline-flex items-center rounded-lg border overflow-hidden border-[#3d262b] bg-[#1e1215]">
-            <button
-              type="button"
               onClick={() => handleStepNight(-1)}
               className="px-2 py-1.5 text-[#a89885] hover:text-white hover:bg-[#2a181c]"
               aria-label="밤 일차 감소"
@@ -543,6 +512,37 @@ export const StorytellerView: React.FC = () => {
               onClick={() => handleStepNight(1)}
               className="px-2 py-1.5 text-[#a89885] hover:text-white hover:bg-[#2a181c]"
               aria-label="밤 일차 증가"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border overflow-hidden border-[#3d262b] bg-[#1e1215]">
+            <button
+              type="button"
+              onClick={() => handleStepDay(-1)}
+              className="px-2 py-1.5 text-[#a89885] hover:text-white hover:bg-[#2a181c]"
+              aria-label="일차 감소"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetDisplayMode('day')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                state.displayMode === 'day'
+                  ? 'bg-[#b45309] text-white'
+                  : 'text-[#f3ece0] hover:bg-[#2a181c]'
+              }`}
+            >
+              <Sun className="w-3.5 h-3.5" />
+              낮 (Day {state.dayNumber})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStepDay(1)}
+              className="px-2 py-1.5 text-[#a89885] hover:text-white hover:bg-[#2a181c]"
+              aria-label="일차 증가"
             >
               <Plus className="w-3 h-3" />
             </button>
