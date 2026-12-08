@@ -1,0 +1,6 @@
+{
+  "name": "시계탑에 흐른 피: 점철되는 혼란 — 스토리텔러 그리모어",
+  "description": "Blood on the Clocktower: Trouble Brewing 오프라인 보드게임 진행을 위한 듀얼 화면 스토리텔러 그리모어 및 프레젠테이션 디스플레이",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
