@@ -12,16 +12,20 @@ export function useGameSync(role: 'storyteller' | 'display') {
   const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-      channelRef.current = ch;
-      ch.onmessage = (event: MessageEvent<GameState>) => {
-        if (event.data && typeof event.data.updatedAt === 'number') {
-          setState((prev) =>
-            event.data.updatedAt >= prev.updatedAt ? event.data : prev
-          );
-        }
-      };
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+        channelRef.current = ch;
+        ch.onmessage = (event: MessageEvent<GameState>) => {
+          if (event.data && typeof event.data.updatedAt === 'number') {
+            setState((prev) =>
+              event.data.updatedAt >= prev.updatedAt ? event.data : prev
+            );
+          }
+        };
+      }
+    } catch {
+      channelRef.current = null;
     }
 
     const onStorage = (e: StorageEvent) => {
