@@ -801,12 +801,15 @@ export const StorytellerView: React.FC = () => {
             onChangeNightTab={(tab) =>
               updateState((prev) => ({ ...prev, nightTab: tab }))
             }
-            onToggleStep={(key) =>
+            onToggleStep={(key, forceValue) =>
               updateState((prev) => ({
                 ...prev,
                 nightChecklistDone: {
                   ...prev.nightChecklistDone,
-                  [key]: !prev.nightChecklistDone[key],
+                  [key]:
+                    forceValue !== undefined
+                      ? forceValue
+                      : !prev.nightChecklistDone[key],
                 },
               }))
             }
@@ -814,6 +817,25 @@ export const StorytellerView: React.FC = () => {
               updateState((prev) => ({
                 ...prev,
                 nightChecklistDone: {},
+              }))
+            }
+            onAssignExclusiveToken={(playerId, token) =>
+              updateState((prev) => ({
+                ...prev,
+                players: prev.players.map((p) => {
+                  const cleaned = p.tokens.filter((t) => t !== token);
+                  return p.id === playerId
+                    ? { ...p, tokens: [...cleaned, token] }
+                    : { ...p, tokens: cleaned };
+                }),
+              }))
+            }
+            onPromoteToImp={(playerId) =>
+              updateState((prev) => ({
+                ...prev,
+                players: prev.players.map((p) =>
+                  p.id === playerId ? { ...p, roleId: 'imp' } : p
+                ),
               }))
             }
             onTogglePendingNightDeath={handleTogglePendingNightDeath}
@@ -838,6 +860,7 @@ export const StorytellerView: React.FC = () => {
                   roleId: null,
                   playerIds: [],
                   bluffRoleIds: [],
+                  grimoireEntries: undefined,
                 },
               }))
             }

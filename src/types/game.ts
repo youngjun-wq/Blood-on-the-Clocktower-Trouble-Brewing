@@ -66,6 +66,15 @@ export interface RoleRevealState {
   includeEvilInfo: boolean; // 악마/하수인일 때 동료·블러프 안내 포함 여부
 }
 
+export interface NightGrimoireEntry {
+  id: number;
+  name: string;
+  roleName: string;
+  team: RoleTeam | null;
+  alive: boolean;
+  tokens: string[];
+}
+
 export interface NightCueState {
   visible: boolean;
   title: string;
@@ -74,6 +83,7 @@ export interface NightCueState {
   roleId: string | null; // 특정 직업을 보여줄 때 아이콘/배지 표시용
   playerIds: number[]; // 특정 플레이어들을 강조할 때
   bluffRoleIds: string[]; // 악마에게 블러프 3개 보여줄 때
+  grimoireEntries?: NightGrimoireEntry[]; // 스파이에게 그리모어 보여줄 때
 }
 
 export type SoundCueType = 'night' | 'day' | 'execution';

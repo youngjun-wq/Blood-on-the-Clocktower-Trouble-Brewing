@@ -377,6 +377,52 @@ export const DisplayView: React.FC = () => {
               </div>
             )}
 
+            {cue.grimoireEntries && cue.grimoireEntries.length > 0 && (
+              <div
+                className={`grid gap-2.5 text-left ${
+                  cue.grimoireEntries.length <= 8
+                    ? 'grid-cols-2 sm:grid-cols-4'
+                    : cue.grimoireEntries.length <= 12
+                      ? 'grid-cols-3 sm:grid-cols-4'
+                      : 'grid-cols-4 sm:grid-cols-5'
+                }`}
+              >
+                {cue.grimoireEntries.map((entry) => {
+                  const meta = entry.team ? TEAM_META[entry.team] : null;
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`p-3 rounded-xl border ${
+                        entry.alive
+                          ? 'bg-[#131d33] border-[#475569]/70'
+                          : 'bg-[#1a0f14] border-red-800/70 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs text-[#94a3b8]">
+                        <span className="font-mono-num font-bold">#{entry.id}</span>
+                        <span>{entry.alive ? '생존' : '사망'}</span>
+                      </div>
+                      <div className="text-base font-bold text-white truncate">
+                        {entry.name}
+                      </div>
+                      <div
+                        className={`text-sm font-extrabold truncate ${
+                          meta?.textColorClass ?? 'text-slate-300'
+                        }`}
+                      >
+                        {entry.roleName}
+                      </div>
+                      {entry.tokens.length > 0 && (
+                        <div className="text-[11px] text-[#f3d4a4] truncate mt-0.5">
+                          {entry.tokens.map((t) => t.split('(')[0]).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {cue.detail && (
               <p className="text-2xl lg:text-3xl text-[#e2e8f0] leading-relaxed">
                 {cue.detail}
