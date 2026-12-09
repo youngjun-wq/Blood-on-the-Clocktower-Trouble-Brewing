@@ -131,6 +131,87 @@ export function resolveActiveScriptRoleIds(state: GameState): Set<string> {
   return ids;
 }
 
+export interface BlockedNightTarget {
+  playerId: number;
+  reason: string;
+}
+
+export interface NightDeathResolution {
+  effectiveDeathIds: number[];
+  blockedTargets: BlockedNightTarget[];
+  monkProtectionEffective: boolean;
+  isImpPoisoned: boolean;
+}
+
+/**
+ * 임프 지목 대상 중 수도승 보호, 군인 면역, 임프 중독 등을 자동 반영하여 실제 사망 예정자 계산
+ */
+export function resolveNightDeaths(
+  players: Player[],
+  pendingNightDeathIds: number[]
+): NightDeathResolution {
+  const realMonk = players.find((p) => p.roleId === 'monk');
+  const isMonkPoisoned = Boolean(realMonk?.tokens.includes('중독됨(독살범)'));
+  const isMonkDead = Boolean(realMonk && !realMonk.alive);
+  const hasDrunkMonkOnly =
+    !realMonk &&
+    players.some(
+      (p) => p.roleId === 'drunk' && p.drunkBelievedRoleId === 'monk'
+    );
+  const monkProtectionEffective =
+    !isMonkPoisoned && !isMonkDead && !hasDrunkMonkOnly;
+
+  const impPlayer = players.find((p) => p.roleId === 'imp' && p.alive);
+  const isImpPoisoned = Boolean(impPlayer?.tokens.includes('중독됨(독살범)'));
+
+  const effectiveDeathIds: number[] = [];
+  const blockedTargets: BlockedNightTarget[] = [];
+
+  for (const pid of pendingNightDeathIds) {
+    const target = players.find((p) => p.id === pid);
+    if (!target || !target.alive) continue;
+
+    if (isImpPoisoned) {
+      blockedTargets.push({
+        playerId: pid,
+        reason: '임프 중독 상태: 오늘 밤 살해 능력 무효 (생존)',
+      });
+      continue;
+    }
+
+    if (
+      target.tokens.includes('보호됨(수도승)') &&
+      monkProtectionEffective
+    ) {
+      blockedTargets.push({
+        playerId: pid,
+        reason: '수도승 보호로 방어됨: 낮 전환 시 생존 (사망자 없음)',
+      });
+      continue;
+    }
+
+    if (
+      target.roleId === 'soldier' &&
+      !target.tokens.includes('중독됨(독살범)')
+    ) {
+      blockedTargets.push({
+        playerId: pid,
+        reason: '군인 능력으로 악마 공격 면역: 낮 전환 시 생존',
+      });
+      continue;
+    }
+
+    effectiveDeathIds.push(pid);
+  }
+
+  return {
+    effectiveDeathIds: effectiveDeathIds.sort((a, b) => a - b),
+    blockedTargets,
+    monkProtectionEffective,
+    isImpPoisoned,
+  };
+}
+
 /**
  * 요리사(Chef) 도우미: 현재 좌석 배치상 사악한 참가자 인접 쌍 수 계산 (은둔자/스파이 참고 안내 포함)
  */

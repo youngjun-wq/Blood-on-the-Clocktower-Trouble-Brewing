@@ -28,6 +28,7 @@ import {
   pickUnusedDemonBluffs,
   pickUnusedTownsfolkRole,
   resolveEffectiveDemonBluffs,
+  resolveNightDeaths,
 } from '../utils/gameLogic';
 import {
   buildDefaultPlayers,
@@ -236,19 +237,27 @@ export const StorytellerView: React.FC = () => {
   const handlePublishMorningFromPending = () => {
     triggerSound('day', state.muted);
     updateState((prev) => {
-      const deaths = [...prev.pendingNightDeathIds].sort((a, b) => a - b);
+      const { effectiveDeathIds: deaths } = resolveNightDeaths(
+        prev.players,
+        prev.pendingNightDeathIds
+      );
       const nextDay = Math.max(prev.dayNumber, prev.nightNumber);
       return {
         ...prev,
         displayMode: 'day',
         dayNumber: nextDay,
         nightCue: { ...prev.nightCue, visible: false },
-        players:
-          deaths.length > 0
-            ? prev.players.map((p) =>
-                deaths.includes(p.id) ? { ...p, alive: false } : p
-              )
-            : prev.players,
+        players: prev.players.map((p) => {
+          const cleanedTokens = p.tokens.filter(
+            (tk) => tk !== '보호됨(수도승)'
+          );
+          const diedTonight = deaths.includes(p.id);
+          return {
+            ...p,
+            alive: diedTonight ? false : p.alive,
+            tokens: cleanedTokens,
+          };
+        }),
         pendingNightDeathIds: [],
         morningAnnouncement: {
           visible: true,
@@ -448,7 +457,11 @@ export const StorytellerView: React.FC = () => {
   };
 
   const handleOpenMorningModal = () => {
-    setSelectedNightDeaths([...state.pendingNightDeathIds]);
+    const { effectiveDeathIds } = resolveNightDeaths(
+      state.players,
+      state.pendingNightDeathIds
+    );
+    setSelectedNightDeaths(effectiveDeathIds);
     setMarkSelectedAsDead(true);
     setShowMorningModal(true);
   };
@@ -460,12 +473,18 @@ export const StorytellerView: React.FC = () => {
       displayMode: 'day',
       dayNumber: Math.max(prev.dayNumber, prev.nightNumber),
       nightCue: { ...prev.nightCue, visible: false },
-      players:
-        markSelectedAsDead && selectedNightDeaths.length > 0
-          ? prev.players.map((p) =>
-              selectedNightDeaths.includes(p.id) ? { ...p, alive: false } : p
-            )
-          : prev.players,
+      players: prev.players.map((p) => {
+        const cleanedTokens = p.tokens.filter(
+          (tk) => tk !== '보호됨(수도승)'
+        );
+        const diedTonight =
+          markSelectedAsDead && selectedNightDeaths.includes(p.id);
+        return {
+          ...p,
+          alive: diedTonight ? false : p.alive,
+          tokens: cleanedTokens,
+        };
+      }),
       pendingNightDeathIds: [],
       morningAnnouncement: {
         visible: true,
@@ -697,8 +716,15 @@ export const StorytellerView: React.FC = () => {
           >
             <Megaphone className="w-3.5 h-3.5" />
             밤사이 사망자 발표
-            {state.pendingNightDeathIds.length > 0 &&
-              ` (${state.pendingNightDeathIds.length}명 예정)`}
+            {(() => {
+              const { effectiveDeathIds } = resolveNightDeaths(
+                state.players,
+                state.pendingNightDeathIds
+              );
+              return effectiveDeathIds.length > 0
+                ? ` (${effectiveDeathIds.length}명 예정)`
+                : '';
+            })()}
           </button>
 
           {state.morningAnnouncement.visible && (

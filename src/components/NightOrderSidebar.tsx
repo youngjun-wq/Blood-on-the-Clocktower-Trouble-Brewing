@@ -28,6 +28,7 @@ import {
   calculateEmpathNeighbors,
   resolveActiveScriptRoleIds,
   resolveEffectiveDemonBluffs,
+  resolveNightDeaths,
 } from '../utils/gameLogic';
 import { RoleIcon } from './RoleIcon';
 
@@ -114,6 +115,11 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
     return relatedRoleIds.has(step.roleId);
   };
 
+  const nightDeathResolution = useMemo(
+    () => resolveNightDeaths(state.players, state.pendingNightDeathIds),
+    [state.players, state.pendingNightDeathIds]
+  );
+
   const isStepRelevant = (step: NightOrderStep): boolean => {
     if (step.roleId === null) {
       if (step.key === 'fn_minion_info' || step.key === 'fn_demon_info') {
@@ -126,7 +132,7 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
     const hasDrunkAlive = Boolean(match?.drunkImposters.some((p) => p.alive));
     if (step.roleId === 'ravenkeeper') {
       const diedTonight = match?.realHolders.some((p) =>
-        state.pendingNightDeathIds.includes(p.id)
+        nightDeathResolution.effectiveDeathIds.includes(p.id)
       );
       return Boolean(diedTonight || hasRealAlive);
     }
@@ -802,37 +808,54 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
           {state.pendingNightDeathIds.map((pid) => {
             const target = state.players.find((p) => p.id === pid);
             if (!target) return null;
+            const blocked = nightDeathResolution.blockedTargets.find(
+              (b) => b.playerId === pid
+            );
             const warnings: string[] = [];
-            if (target.roleId === 'soldier') {
-              warnings.push('군인: 악마 공격 면역 (중독 아니면 생존)');
+            if (
+              target.tokens.includes('보호됨(수도승)') &&
+              !nightDeathResolution.monkProtectionEffective
+            ) {
+              warnings.push('수도승이 중독/사망/주정뱅이 상태 → 보호 무효, 사망 처리됨');
             }
-            if (target.tokens.includes('보호됨(수도승)')) {
-              warnings.push('수도승 보호됨: 오늘 밤 생존');
+            if (
+              target.roleId === 'soldier' &&
+              target.tokens.includes('중독됨(독살범)')
+            ) {
+              warnings.push('군인이지만 중독 상태 → 면역 무효, 사망 처리됨');
             }
-            if (target.roleId === 'mayor') {
+            if (target.roleId === 'mayor' && !blocked) {
               warnings.push('시장: 다른 참가자 대신 희생 가능');
             }
-            if (target.roleId === 'ravenkeeper') {
+            if (target.roleId === 'ravenkeeper' && !blocked) {
               warnings.push('레이븐키퍼: 다음 순서에서 1명 직업 확인');
             }
-            if (target.roleId === 'imp') {
+            if (target.roleId === 'imp' && !blocked) {
               warnings.push('임프 자살! 아래에서 하수인을 새 임프로 승계하세요');
             }
-            if (warnings.length === 0) return null;
             return (
-              <div
-                key={pid}
-                className="p-2 rounded bg-[#2a190d] border border-amber-600/60 text-[11px] text-amber-200 flex items-start gap-1.5"
-              >
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
-                <span>
-                  #{target.id} {target.name}: {warnings.join(' / ')}
-                </span>
+              <div key={pid} className="space-y-1">
+                {blocked && (
+                  <div className="p-2 rounded bg-[#102924] border border-emerald-500/60 text-[11px] text-emerald-200 flex items-start gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-400" />
+                    <span>
+                      #{target.id} {target.name}: {blocked.reason}
+                    </span>
+                  </div>
+                )}
+                {warnings.length > 0 && (
+                  <div className="p-2 rounded bg-[#2a190d] border border-amber-600/60 text-[11px] text-amber-200 flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                    <span>
+                      #{target.id} {target.name}: {warnings.join(' / ')}
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })}
 
-          {state.pendingNightDeathIds.some(
+          {nightDeathResolution.effectiveDeathIds.some(
             (pid) => state.players.find((p) => p.id === pid)?.roleId === 'imp'
           ) &&
             livingMinions.length > 0 && (
@@ -1237,11 +1260,13 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
       {/* Footer 1-Click Morning Transition */}
       <div className="p-3 border-t border-[#3d262b] bg-[#211317] space-y-1.5">
         <div className="flex items-center justify-between text-[11px] text-[#cbbba6]">
-          <span>오늘 밤 사망 예정:</span>
+          <span>오늘 밤 실제 사망:</span>
           <span className="font-bold text-[#f8f1e5]">
-            {state.pendingNightDeathIds.length === 0
-              ? '없음 (평화로운 밤)'
-              : state.pendingNightDeathIds
+            {nightDeathResolution.effectiveDeathIds.length === 0
+              ? nightDeathResolution.blockedTargets.length > 0
+                ? '없음 (보호/면역으로 생존)'
+                : '없음 (평화로운 밤)'
+              : nightDeathResolution.effectiveDeathIds
                   .map((id) => {
                     const p = state.players.find((pl) => pl.id === id);
                     return `#${id} ${p?.name ?? ''}`;
