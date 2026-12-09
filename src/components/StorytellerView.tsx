@@ -25,6 +25,11 @@ import { useGameSync } from '../hooks/useGameSync';
 import { DisplayMode, Player, SoundCueType } from '../types/game';
 import { playSoundCue } from '../utils/audio';
 import {
+  pickUnusedDemonBluffs,
+  pickUnusedTownsfolkRole,
+  resolveEffectiveDemonBluffs,
+} from '../utils/gameLogic';
+import {
   buildDefaultPlayers,
   buildDefaultPool,
   createInitialGameState,
@@ -124,21 +129,80 @@ export const StorytellerView: React.FC = () => {
 
   const handleChangePlayerCount = (count: number) => {
     const clamped = Math.max(5, Math.min(20, count));
-    updateState((prev) => ({
-      ...prev,
-      playerCount: clamped,
-      players: buildDefaultPlayers(clamped, prev.players),
-      selectedPoolRoleIds: buildDefaultPool(clamped),
-    }));
+    updateState((prev) => {
+      const nextPool = buildDefaultPool(clamped);
+      const exclude = new Set(nextPool);
+      const nextPoolDrunkFake = exclude.has('drunk')
+        ? pickUnusedTownsfolkRole(exclude)
+        : null;
+      if (nextPoolDrunkFake) exclude.add(nextPoolDrunkFake);
+      const nextBluffs = pickUnusedDemonBluffs(exclude, 3);
+      return {
+        ...prev,
+        playerCount: clamped,
+        players: buildDefaultPlayers(clamped, prev.players),
+        selectedPoolRoleIds: nextPool,
+        poolDrunkFakeRoleId: nextPoolDrunkFake,
+        demonBluffRoleIds: nextBluffs,
+      };
+    });
   };
 
   const handleUpdatePlayer = (playerId: number, patch: Partial<Player>) => {
-    updateState((prev) => ({
-      ...prev,
-      players: prev.players.map((p) =>
-        p.id === playerId ? { ...p, ...patch } : p
-      ),
-    }));
+    updateState((prev) => {
+      const otherAssigned = new Set<string>();
+      prev.players.forEach((p) => {
+        if (p.id !== playerId && p.roleId) otherAssigned.add(p.roleId);
+      });
+
+      let nextPatch = { ...patch };
+      let nextPoolDrunkFake = prev.poolDrunkFakeRoleId;
+
+      if ('roleId' in patch) {
+        if (patch.roleId === 'drunk') {
+          const existingFake =
+            patch.drunkBelievedRoleId ??
+            prev.players.find((p) => p.id === playerId)?.drunkBelievedRoleId ??
+            prev.poolDrunkFakeRoleId;
+          const needsNewFake = !existingFake || otherAssigned.has(existingFake);
+          const excludeForFake = new Set<string>([
+            ...otherAssigned,
+            ...prev.selectedPoolRoleIds,
+          ]);
+          const autoFake = needsNewFake
+            ? pickUnusedTownsfolkRole(excludeForFake)
+            : existingFake;
+          nextPatch.drunkBelievedRoleId = autoFake;
+          nextPoolDrunkFake = autoFake;
+        } else {
+          nextPatch.drunkBelievedRoleId = null;
+        }
+      } else if ('drunkBelievedRoleId' in patch) {
+        nextPoolDrunkFake = patch.drunkBelievedRoleId ?? null;
+      }
+
+      const nextPlayers = prev.players.map((p) =>
+        p.id === playerId ? { ...p, ...nextPatch } : p
+      );
+
+      // Ensure 3 Demon Bluffs never collide with assigned player roles
+      const nextStateSnapshot = {
+        ...prev,
+        players: nextPlayers,
+        poolDrunkFakeRoleId: nextPoolDrunkFake,
+      };
+      const resolvedBluffs =
+        'roleId' in patch || 'drunkBelievedRoleId' in patch
+          ? resolveEffectiveDemonBluffs(nextStateSnapshot)
+          : prev.demonBluffRoleIds;
+
+      return {
+        ...prev,
+        players: nextPlayers,
+        poolDrunkFakeRoleId: nextPoolDrunkFake,
+        demonBluffRoleIds: resolvedBluffs,
+      };
+    });
   };
 
   const handleToggleToken = (playerId: number, token: string) => {
@@ -202,11 +266,52 @@ export const StorytellerView: React.FC = () => {
   const handleTogglePoolRole = (roleId: string) => {
     updateState((prev) => {
       const exists = prev.selectedPoolRoleIds.includes(roleId);
+      const nextPool = exists
+        ? prev.selectedPoolRoleIds.filter((id) => id !== roleId)
+        : [...prev.selectedPoolRoleIds, roleId];
+
+      const poolSet = new Set(nextPool);
+      let nextDrunkFake = prev.poolDrunkFakeRoleId;
+
+      if (roleId === 'drunk') {
+        if (!exists) {
+          // 주정뱅이 추가 시 미사용 마을주민 1개 자동 선택
+          if (!nextDrunkFake || poolSet.has(nextDrunkFake)) {
+            nextDrunkFake = pickUnusedTownsfolkRole(poolSet);
+          }
+        } else {
+          nextDrunkFake = null;
+        }
+      } else if (poolSet.has('drunk') && (!nextDrunkFake || poolSet.has(nextDrunkFake))) {
+        nextDrunkFake = pickUnusedTownsfolkRole(poolSet);
+      }
+
+      // 풀과 겹치지 않는 블러프 3개 유지/보충
+      const excludeForBluff = new Set<string>(nextPool);
+      if (nextDrunkFake) excludeForBluff.add(nextDrunkFake);
+      const validBluffs = prev.demonBluffRoleIds.filter(
+        (id): id is string =>
+          Boolean(id) && id !== 'drunk' && !excludeForBluff.has(id!)
+      );
+      const uniqueBluffs = Array.from(new Set(validBluffs)).slice(0, 3);
+      let nextBluffs: (string | null)[] = uniqueBluffs;
+      if (uniqueBluffs.length < 3) {
+        const bluffExclude = new Set<string>([
+          ...excludeForBluff,
+          ...uniqueBluffs,
+        ]);
+        const extras = pickUnusedDemonBluffs(
+          bluffExclude,
+          3 - uniqueBluffs.length
+        );
+        nextBluffs = [...uniqueBluffs, ...extras];
+      }
+
       return {
         ...prev,
-        selectedPoolRoleIds: exists
-          ? prev.selectedPoolRoleIds.filter((id) => id !== roleId)
-          : [...prev.selectedPoolRoleIds, roleId],
+        selectedPoolRoleIds: nextPool,
+        poolDrunkFakeRoleId: nextDrunkFake,
+        demonBluffRoleIds: nextBluffs,
       };
     });
   };
@@ -218,29 +323,37 @@ export const StorytellerView: React.FC = () => {
         const j = Math.floor(Math.random() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
-      const usedIds = new Set(pool);
-      const unusedTownsfolk = TROUBLE_BREWING_ROLES.filter(
-        (r) => r.team === 'townsfolk' && !usedIds.has(r.id)
+      const assignedRoleIds = new Set(
+        pool.slice(0, prev.players.length)
       );
+
+      let nextDrunkFake = prev.poolDrunkFakeRoleId;
+      if (assignedRoleIds.has('drunk')) {
+        if (!nextDrunkFake || assignedRoleIds.has(nextDrunkFake)) {
+          nextDrunkFake = pickUnusedTownsfolkRole(assignedRoleIds);
+        }
+      }
 
       const nextPlayers = prev.players.map((p, idx) => {
         const assigned = pool[idx] ?? null;
-        let believed: string | null = null;
-        if (assigned === 'drunk' && unusedTownsfolk.length > 0) {
-          believed =
-            unusedTownsfolk[Math.floor(Math.random() * unusedTownsfolk.length)]
-              .id;
-        }
         return {
           ...p,
           roleId: assigned,
-          drunkBelievedRoleId: believed,
+          drunkBelievedRoleId: assigned === 'drunk' ? nextDrunkFake : null,
         };
       });
+
+      const bluffExclude = new Set<string>(assignedRoleIds);
+      if (assignedRoleIds.has('drunk') && nextDrunkFake) {
+        bluffExclude.add(nextDrunkFake);
+      }
+      const nextBluffs = pickUnusedDemonBluffs(bluffExclude, 3);
 
       return {
         ...prev,
         players: nextPlayers,
+        poolDrunkFakeRoleId: nextDrunkFake,
+        demonBluffRoleIds: nextBluffs,
       };
     });
   };
@@ -722,18 +835,77 @@ export const StorytellerView: React.FC = () => {
               }
               onTogglePoolRole={handleTogglePoolRole}
               onApplyRecommendedPool={() =>
-                updateState((prev) => ({
-                  ...prev,
-                  selectedPoolRoleIds: buildDefaultPool(prev.playerCount),
-                }))
+                updateState((prev) => {
+                  const nextPool = buildDefaultPool(prev.playerCount);
+                  const exclude = new Set(nextPool);
+                  const nextDrunkFake = exclude.has('drunk')
+                    ? pickUnusedTownsfolkRole(exclude)
+                    : null;
+                  if (nextDrunkFake) exclude.add(nextDrunkFake);
+                  const nextBluffs = pickUnusedDemonBluffs(exclude, 3);
+                  return {
+                    ...prev,
+                    selectedPoolRoleIds: nextPool,
+                    poolDrunkFakeRoleId: nextDrunkFake,
+                    demonBluffRoleIds: nextBluffs,
+                  };
+                })
               }
               onClearPool={() =>
                 updateState((prev) => ({
                   ...prev,
                   selectedPoolRoleIds: [],
+                  poolDrunkFakeRoleId: null,
                 }))
               }
               onRandomAssignRoles={handleRandomAssignRoles}
+              onAutoPickBluffs={() =>
+                updateState((prev) => {
+                  const exclude = new Set<string>();
+                  prev.players.forEach((p) => {
+                    if (p.roleId) exclude.add(p.roleId);
+                    if (p.roleId === 'drunk' && p.drunkBelievedRoleId) {
+                      exclude.add(p.drunkBelievedRoleId);
+                    }
+                  });
+                  if (exclude.size === 0) {
+                    prev.selectedPoolRoleIds.forEach((id) => exclude.add(id));
+                    if (prev.poolDrunkFakeRoleId) {
+                      exclude.add(prev.poolDrunkFakeRoleId);
+                    }
+                  }
+                  return {
+                    ...prev,
+                    demonBluffRoleIds: pickUnusedDemonBluffs(exclude, 3),
+                  };
+                })
+              }
+              onSetPoolDrunkFakeRole={(roleId) =>
+                updateState((prev) => ({
+                  ...prev,
+                  poolDrunkFakeRoleId: roleId,
+                }))
+              }
+              onAutoPickPoolDrunkFakeRole={() =>
+                updateState((prev) => {
+                  const exclude = new Set<string>([
+                    ...prev.selectedPoolRoleIds,
+                    ...prev.players
+                      .map((p) => p.roleId)
+                      .filter((id): id is string => Boolean(id)),
+                  ]);
+                  const picked = pickUnusedTownsfolkRole(exclude);
+                  return {
+                    ...prev,
+                    poolDrunkFakeRoleId: picked,
+                    players: prev.players.map((p) =>
+                      p.roleId === 'drunk'
+                        ? { ...p, drunkBelievedRoleId: picked }
+                        : p
+                    ),
+                  };
+                })
+              }
               onAssignPlayerRole={(id, roleId) =>
                 handleUpdatePlayer(id, {
                   roleId,
@@ -778,10 +950,7 @@ export const StorytellerView: React.FC = () => {
 
           {activeTab === 'roles' && (
             <RoleGuidePanel
-              spotlightRoleId={state.spotlightRoleId}
-              selectedPoolRoleIds={state.selectedPoolRoleIds}
-              demonBluffRoleIds={state.demonBluffRoleIds}
-              showAllRolesInCodex={state.showAllRolesInCodex}
+              state={state}
               onToggleCodexFilter={(showAll) =>
                 updateState((prev) => ({
                   ...prev,

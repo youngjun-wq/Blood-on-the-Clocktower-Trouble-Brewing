@@ -23,7 +23,12 @@ import {
   TROUBLE_BREWING_ROLES,
 } from '../data/troubleBrewing';
 import { GameState, NightCueState, RoleTeam } from '../types/game';
-import { calculateChefSummary, calculateEmpathNeighbors } from '../utils/gameLogic';
+import {
+  calculateChefSummary,
+  calculateEmpathNeighbors,
+  resolveActiveScriptRoleIds,
+  resolveEffectiveDemonBluffs,
+} from '../utils/gameLogic';
 import { RoleIcon } from './RoleIcon';
 
 interface NightOrderSidebarProps {
@@ -85,6 +90,30 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
     return { realHolders, drunkImposters };
   };
 
+  const effectiveBluffs = useMemo(
+    () => resolveEffectiveDemonBluffs(state),
+    [state]
+  );
+  const effectiveBluffSet = useMemo(
+    () => new Set(effectiveBluffs),
+    [effectiveBluffs]
+  );
+
+  const relatedRoleIds = useMemo(
+    () => resolveActiveScriptRoleIds(state),
+    [state]
+  );
+
+  const isStepInGame = (step: NightOrderStep): boolean => {
+    if (step.roleId === null) {
+      if (step.key === 'fn_minion_info' || step.key === 'fn_demon_info') {
+        return state.playerCount >= 7;
+      }
+      return true;
+    }
+    return relatedRoleIds.has(step.roleId);
+  };
+
   const isStepRelevant = (step: NightOrderStep): boolean => {
     if (step.roleId === null) {
       if (step.key === 'fn_minion_info' || step.key === 'fn_demon_info') {
@@ -108,11 +137,17 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
   };
 
   const visibleSteps = useMemo(() => {
-    if (!onlyActiveRoles) return allSteps;
-    const filtered = allSteps.filter(isStepRelevant);
-    return filtered.length > 0 ? filtered : allSteps;
+    return allSteps.filter(onlyActiveRoles ? isStepRelevant : isStepInGame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSteps, onlyActiveRoles, state.players, state.playerCount, state.pendingNightDeathIds]);
+  }, [
+    allSteps,
+    onlyActiveRoles,
+    relatedRoleIds,
+    state.players,
+    state.playerCount,
+    state.pendingNightDeathIds,
+    executedTodayPlayer,
+  ]);
 
   // Keep selectedStepKey valid when switching First/Other night or filter
   useEffect(() => {
@@ -266,9 +301,7 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
       const minions = state.players.filter(
         (p) => p.roleId && ROLE_BY_ID[p.roleId]?.team === 'minion'
       );
-      const bluffIds = state.demonBluffRoleIds.filter((id): id is string =>
-        Boolean(id)
-      );
+      const bluffIds = resolveEffectiveDemonBluffs(state);
       return (
         <div className="space-y-2">
           <div className="p-2.5 rounded bg-[#120b0d] border border-[#321f24] text-xs space-y-1">
@@ -281,11 +314,9 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
               </span>
             </div>
             <div>
-              <span className="text-[#a89885]">블러프: </span>
+              <span className="text-[#a89885]">블러프 (미배정 3개): </span>
               <span className="font-bold text-[#f3d4a4]">
-                {bluffIds.length > 0
-                  ? bluffIds.map((id) => ROLE_BY_ID[id]?.name).join(' · ')
-                  : '게임 세팅에서 3개 선택 필요'}
+                {bluffIds.map((id) => ROLE_BY_ID[id]?.name).join(' · ')}
               </span>
             </div>
           </div>
@@ -973,10 +1004,15 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
             className="rounded border-[#4a2e35]"
           />
         </label>
+        {!onlyActiveRoles && (
+          <p className="px-1 text-[10px] text-[#9b8a78]">
+            체크 해제됨: 실제 배정·주정뱅이 가짜·블러프 등 이번 판 연관 역할만 표시
+          </p>
+        )}
       </div>
 
       {/* Guided Active Step Wizard Card */}
-      {activeStep && (
+      {activeStep ? (
         <div className="p-3 border-b border-[#3d262b] bg-[#221318] space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -1009,7 +1045,7 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
                 return (
                   <span className="text-xs font-bold text-[#f3d4a4] whitespace-nowrap shrink-0">
                     {m.realHolders
-                      .map((p) => `#${p.id} ${p.name}`)
+                      .map((p) => `#${p.id} ${p.name}${!p.alive ? '(사망)' : ''}`)
                       .join(', ')}
                   </span>
                 );
@@ -1018,8 +1054,28 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
                 return (
                   <span className="text-xs font-bold text-teal-300 whitespace-nowrap shrink-0">
                     {m.drunkImposters
-                      .map((p) => `#${p.id} ${p.name}(주정뱅이)`)
+                      .map(
+                        (p) =>
+                          `#${p.id} ${p.name}(주정뱅이${!p.alive ? '·사망' : ''})`
+                      )
                       .join(', ')}
+                  </span>
+                );
+              }
+              if (activeStep.roleId && effectiveBluffSet.has(activeStep.roleId)) {
+                return (
+                  <span className="text-xs font-bold text-amber-300/90 whitespace-nowrap shrink-0">
+                    악마 블러프
+                  </span>
+                );
+              }
+              if (
+                activeStep.roleId &&
+                activeStep.roleId === state.poolDrunkFakeRoleId
+              ) {
+                return (
+                  <span className="text-xs font-bold text-teal-300/90 whitespace-nowrap shrink-0">
+                    주정뱅이 가짜
                   </span>
                 );
               }
@@ -1100,6 +1156,15 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
             </button>
           </div>
         </div>
+      ) : (
+        <div className="p-4 border-b border-[#3d262b] bg-[#221318] text-center space-y-1">
+          <p className="text-xs font-bold text-[#f3ece0]">
+            이번 밤에 진행할 연관 역할이 없습니다.
+          </p>
+          <p className="text-[11px] text-[#9b8a78]">
+            아래 버튼으로 바로 아침으로 전환할 수 있습니다.
+          </p>
+        </div>
       )}
 
       {/* Compact Scrollable Step Jump List */}
@@ -1110,10 +1175,18 @@ export const NightOrderSidebar: React.FC<NightOrderSidebarProps> = ({
           const match = getRoleMatch(step.roleId);
           const holdersLabel =
             match && match.realHolders.length > 0
-              ? match.realHolders.map((p) => `#${p.id}`).join(',')
+              ? match.realHolders
+                  .map((p) => `#${p.id}${!p.alive ? '(사망)' : ''}`)
+                  .join(',')
               : match && match.drunkImposters.length > 0
-                ? match.drunkImposters.map((p) => `#${p.id}*`).join(',')
-                : null;
+                ? match.drunkImposters
+                    .map((p) => `#${p.id}*${!p.alive ? '(사망)' : ''}`)
+                    .join(',')
+                : step.roleId && effectiveBluffSet.has(step.roleId)
+                  ? '블러프'
+                  : step.roleId && step.roleId === state.poolDrunkFakeRoleId
+                    ? '가짜'
+                    : null;
 
           return (
             <div

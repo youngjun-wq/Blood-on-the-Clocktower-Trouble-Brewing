@@ -1,4 +1,13 @@
-import { AlertTriangle, Check, Minus, Plus, Shuffle, Sparkles, Wand2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Minus,
+  Plus,
+  Shuffle,
+  Sparkles,
+  Wand2,
+  Wine,
+} from 'lucide-react';
 import React from 'react';
 import {
   getRecommendedDistribution,
@@ -17,6 +26,9 @@ interface SetupPanelProps {
   onApplyRecommendedPool: () => void;
   onClearPool: () => void;
   onRandomAssignRoles: () => void;
+  onAutoPickBluffs: () => void;
+  onSetPoolDrunkFakeRole: (roleId: string | null) => void;
+  onAutoPickPoolDrunkFakeRole: () => void;
   onAssignPlayerRole: (playerId: number, roleId: string | null) => void;
   onAssignDrunkBelieved: (playerId: number, roleId: string | null) => void;
   onSetDemonBluff: (slotIndex: number, roleId: string | null) => void;
@@ -32,6 +44,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onApplyRecommendedPool,
   onClearPool,
   onRandomAssignRoles,
+  onAutoPickBluffs,
+  onSetPoolDrunkFakeRole,
+  onAutoPickPoolDrunkFakeRole,
   onAssignPlayerRole,
   onAssignDrunkBelieved,
   onSetDemonBluff,
@@ -40,6 +55,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const baronInPool = state.selectedPoolRoleIds.includes('baron');
   const baronAssigned = state.players.some((p) => p.roleId === 'baron');
   const showBaronNotice = baronInPool || baronAssigned;
+
+  const drunkInPool = state.selectedPoolRoleIds.includes('drunk');
+  const drunkPlayer = state.players.find((p) => p.roleId === 'drunk');
 
   const poolCounts = TEAM_ORDER.reduce(
     (acc, team) => {
@@ -55,7 +73,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     state.players.map((p) => p.roleId).filter((id): id is string => Boolean(id))
   );
 
-  const goodRoles = TROUBLE_BREWING_ROLES.filter((r) => r.alignment === 'good');
+  const goodRoles = TROUBLE_BREWING_ROLES.filter(
+    (r) => r.alignment === 'good' && r.id !== 'drunk'
+  );
   const townsfolkRoles = TROUBLE_BREWING_ROLES.filter((r) => r.team === 'townsfolk');
 
   return (
@@ -98,7 +118,6 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         </div>
 
-        {/* Distribution Summary Strip (unboxed text with typographic separators) */}
         <div className="mt-4 pt-4 border-t border-[#2f1d22] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="text-[#a89885] font-medium">
@@ -137,7 +156,6 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         </div>
 
-        {/* Baron Alert */}
         {showBaronNotice && (
           <div className="mt-4 p-3.5 rounded-lg bg-[#2a190d] border border-amber-600/60 flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
@@ -163,7 +181,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
               직업 풀 커스텀 및 랜덤 배정
             </h2>
             <p className="text-xs text-[#cbbba6] mt-0.5">
-              게임에 넣을 직업을 자유롭게 선택/해제한 뒤 랜덤 배정하거나 아래에서 직접 배정하세요.
+              랜덤 배정 시 미배정 선량 직업 3개가 악마 블러프로 자동 선택되며, 주정뱅이 포함 시 가짜 마을주민 직업 1개도 자동 추가됩니다.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -189,7 +207,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-[#8b1e24] hover:bg-[#a3242b] disabled:opacity-40 text-[#fdf8f0] transition-colors whitespace-nowrap shadow-sm"
             >
               <Shuffle className="w-3.5 h-3.5" />
-              선택 풀로 랜덤 배정
+              선택 풀로 랜덤 배정 (+블러프 자동)
             </button>
           </div>
         </div>
@@ -243,16 +261,80 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             );
           })}
         </div>
+
+        {/* 주정뱅이 자동 추가 가짜 직업 안내/편집 박스 */}
+        {(drunkInPool || drunkPlayer) && (
+          <div className="mt-4 p-4 rounded-xl bg-[#0e201f] border border-teal-600/60 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Wine className="w-5 h-5 text-teal-300 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-sm font-bold text-teal-200">
+                  주정뱅이용 가짜 마을주민 직업 (자동 추가됨)
+                </div>
+                <p className="text-xs text-teal-100/80 mt-0.5">
+                  주정뱅이에게 보여줄 미사용 마을주민 직업 1개가 자동으로 선택되어 직업 도감 및 초기 직업 공개에 반영됩니다.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={
+                  drunkPlayer?.drunkBelievedRoleId ??
+                  state.poolDrunkFakeRoleId ??
+                  ''
+                }
+                onChange={(e) => {
+                  const val = e.target.value || null;
+                  onSetPoolDrunkFakeRole(val);
+                  if (drunkPlayer) {
+                    onAssignDrunkBelieved(drunkPlayer.id, val);
+                  }
+                }}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#120b0d] border border-teal-600/60 text-teal-200 focus:outline-none focus:border-teal-400"
+              >
+                <option value="">-- 가짜 마을주민 선택 --</option>
+                {townsfolkRoles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                    {assignedRoleIds.has(r.id) ? ' (이미 배정됨)' : ''}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={onAutoPickPoolDrunkFakeRole}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-teal-900/70 hover:bg-teal-800 border border-teal-500/60 text-teal-100 whitespace-nowrap"
+              >
+                <Shuffle className="w-3 h-3" />
+                다시 뽑기
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 3. 악마 블러프 (Demon Bluffs 3개) */}
       <section className="bg-[#1a1013] border border-[#3d262b] rounded-xl p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Sparkles className="w-4 h-4 text-red-400" />
-          <h2 className="font-serif-display text-lg font-bold text-[#f3ece0]">
-            악마 블러프 (게임에 없는 선량한 직업 3개)
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-red-400" />
+            <h2 className="font-serif-display text-lg font-bold text-[#f3ece0]">
+              악마 블러프 (배치되지 않은 선량한 직업 3개)
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onAutoPickBluffs}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#2a171c] hover:bg-[#3d2128] border border-[#8b5e34]/70 text-[#f3d4a4] transition-colors whitespace-nowrap"
+          >
+            <Shuffle className="w-3.5 h-3.5" />
+            미배정 직업 3개 자동 선택
+          </button>
         </div>
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {[0, 1, 2].map((slotIdx) => {
             const val = state.demonBluffRoleIds[slotIdx] ?? '';

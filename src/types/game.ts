@@ -97,6 +97,7 @@ export interface GameState {
   playerCount: number;
   players: Player[];
   selectedPoolRoleIds: string[];
+  poolDrunkFakeRoleId: string | null;
   demonBluffRoleIds: (string | null)[];
   showAllRolesInCodex: boolean; // false(기본): 선택한 풀 + 악마 블러프만 표시, true: 22개 전체 표시
   displayMode: DisplayMode;

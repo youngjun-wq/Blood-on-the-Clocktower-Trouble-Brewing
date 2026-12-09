@@ -1,14 +1,15 @@
 import { Eye, Filter, X } from 'lucide-react';
 import React from 'react';
 import { TEAM_META, TROUBLE_BREWING_ROLES } from '../data/troubleBrewing';
-import { RoleTeam } from '../types/game';
+import { GameState, RoleTeam } from '../types/game';
+import {
+  resolveActiveScriptRoleIds,
+  resolveEffectiveDemonBluffs,
+} from '../utils/gameLogic';
 import { RoleIcon } from './RoleIcon';
 
 interface RoleGuidePanelProps {
-  spotlightRoleId: string | null;
-  selectedPoolRoleIds: string[];
-  demonBluffRoleIds: (string | null)[];
-  showAllRolesInCodex: boolean;
+  state: GameState;
   onToggleCodexFilter: (showAll: boolean) => void;
   onSpotlightRole: (roleId: string | null) => void;
   onOpenRolesOverview: () => void;
@@ -17,17 +18,31 @@ interface RoleGuidePanelProps {
 const TEAM_ORDER: RoleTeam[] = ['townsfolk', 'outsider', 'minion', 'demon'];
 
 export const RoleGuidePanel: React.FC<RoleGuidePanelProps> = ({
-  spotlightRoleId,
-  selectedPoolRoleIds,
-  demonBluffRoleIds,
-  showAllRolesInCodex,
+  state,
   onToggleCodexFilter,
   onSpotlightRole,
   onOpenRolesOverview,
 }) => {
-  const activeScriptIds = new Set<string>([
-    ...selectedPoolRoleIds,
-    ...demonBluffRoleIds.filter((id): id is string => Boolean(id)),
+  const { spotlightRoleId, showAllRolesInCodex } = state;
+  const activeScriptIds = resolveActiveScriptRoleIds(state);
+  const effectiveBluffs = resolveEffectiveDemonBluffs(state);
+
+  const drunkFakeIds = new Set<string>(
+    [
+      state.poolDrunkFakeRoleId,
+      ...state.players.map((p) =>
+        p.roleId === 'drunk' ? p.drunkBelievedRoleId : null
+      ),
+    ].filter((id): id is string => Boolean(id))
+  );
+
+  const realAssignedOrPoolIds = new Set<string>([
+    ...state.players
+      .map((p) => p.roleId)
+      .filter((id): id is string => Boolean(id)),
+    ...(state.players.every((p) => Boolean(p.roleId))
+      ? []
+      : state.selectedPoolRoleIds),
   ]);
 
   return (
@@ -39,7 +54,7 @@ export const RoleGuidePanel: React.FC<RoleGuidePanelProps> = ({
               직업 도감 & 앞 화면 스포트라이트
             </h2>
             <p className="text-xs text-[#cbbba6] mt-0.5">
-              기본으로 <strong className="text-[#f8f1e5]">선택한 직업 풀 + 악마 블러프 3개(총 {activeScriptIds.size}개)</strong>만 앞 화면 도감에 크게 표시됩니다.
+              기본으로 <strong className="text-[#f8f1e5]">이번 판 직업 + 주정뱅이 가짜 직업 + 악마 블러프 3개(총 {activeScriptIds.size}개)</strong>만 앞 화면 도감에 크게 표시됩니다.
             </p>
           </div>
 
@@ -114,8 +129,9 @@ export const RoleGuidePanel: React.FC<RoleGuidePanelProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {roles.map((role) => {
                 const isSpotlighted = spotlightRoleId === role.id;
-                const inPool = selectedPoolRoleIds.includes(role.id);
-                const isBluff = demonBluffRoleIds.includes(role.id);
+                const inGame = realAssignedOrPoolIds.has(role.id);
+                const isDrunkFake = drunkFakeIds.has(role.id) && activeScriptIds.has(role.id);
+                const isBluff = effectiveBluffs.includes(role.id);
                 return (
                   <button
                     key={role.id}
@@ -126,7 +142,7 @@ export const RoleGuidePanel: React.FC<RoleGuidePanelProps> = ({
                     className={`text-left p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
                       isSpotlighted
                         ? 'bg-[#2c171d] border-[#d4af7a] ring-2 ring-[#d4af7a]/50'
-                        : inPool || isBluff
+                        : inGame || isBluff || isDrunkFake
                           ? 'bg-[#1f1316] border-[#6e4c36]/70 hover:border-[#d4af7a]'
                           : 'bg-[#150d10] border-[#2c1d21] opacity-75 hover:opacity-100 hover:border-[#6e4a52]'
                     }`}
@@ -141,9 +157,14 @@ export const RoleGuidePanel: React.FC<RoleGuidePanelProps> = ({
                           <span className="font-serif-display text-base font-bold text-[#f8f1e5] truncate">
                             {role.name}
                           </span>
-                          {inPool && (
+                          {inGame && (
                             <span className="text-[10px] font-semibold text-emerald-300 shrink-0">
-                              · 풀
+                              · 포함
+                            </span>
+                          )}
+                          {isDrunkFake && (
+                            <span className="text-[10px] font-semibold text-teal-300 shrink-0">
+                              · 주정뱅이 가짜
                             </span>
                           )}
                           {isBluff && (

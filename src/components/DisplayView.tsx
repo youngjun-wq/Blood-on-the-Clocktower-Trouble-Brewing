@@ -26,6 +26,8 @@ import {
   formatClock,
   getEffectiveTimerSeconds,
   getRequiredVotesForExecution,
+  resolveActiveScriptRoleIds,
+  resolveEffectiveDemonBluffs,
 } from '../utils/gameLogic';
 import { RoleIcon } from './RoleIcon';
 
@@ -167,8 +169,8 @@ export const DisplayView: React.FC = () => {
         : [];
     const bluffRoles =
       state.roleReveal.includeEvilInfo && shownRole?.team === 'demon'
-        ? state.demonBluffRoleIds
-            .map((id) => (id ? ROLE_BY_ID[id] : null))
+        ? resolveEffectiveDemonBluffs(state)
+            .map((id) => ROLE_BY_ID[id])
             .filter((r): r is RoleDefinition => Boolean(r))
         : [];
 
@@ -455,12 +457,9 @@ export const DisplayView: React.FC = () => {
     );
   }
 
-  // 4. 직업 도감 (선택한 직업 풀 + 악마 블러프 3개, 또는 전체 22개)
+  // 4. 직업 도감 (실제 배정 직업/풀 + 주정뱅이 가짜 직업 + 악마 블러프 3개, 또는 전체 22개)
   if (state.displayMode === 'roles') {
-    const activeIds = new Set<string>([
-      ...state.selectedPoolRoleIds,
-      ...state.demonBluffRoleIds.filter((id): id is string => Boolean(id)),
-    ]);
+    const activeIds = resolveActiveScriptRoleIds(state);
 
     const visibleRoles =
       state.showAllRolesInCodex || activeIds.size === 0
